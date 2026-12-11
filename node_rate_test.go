@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -179,5 +180,46 @@ func TestNodeRateDoesNotFollowRedirect(t *testing.T) {
 	u.sendNodeRate(m)
 	if redirected {
 		t.Fatal("authenticated request followed a redirect")
+	}
+}
+
+func TestNodeRateRunIntervalAndStop(t *testing.T) {
+	if nodeRateInterval != 30*time.Second {
+		t.Fatalf("nodeRateInterval = %v, want 30s", nodeRateInterval)
+	}
+	var count atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != ratePath {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		count.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	u, _, _ := uploadFixture(t, srv.URL)
+	now := time.Now().UTC()
+	up, down := int64(10), int64(20)
+	m := &Monitor{connected: true}
+	m.nodeRate = nodeRateTracker{source: "private-controller", target: "private-node", snapshot: nodeRateSnapshot{
+		Version: 1, GroupID: "group_123", Observed: now.Format("2006-01-02T15:04:05.000Z"), Status: "ok", Upload: &up, Download: &down,
+	}}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		u.runNodeRateEvery(stop, m, 15*time.Millisecond)
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for count.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(stop)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runNodeRateEvery did not stop")
+	}
+	if count.Load() < 2 {
+		t.Fatalf("expected periodic rate posts, got %d", count.Load())
 	}
 }

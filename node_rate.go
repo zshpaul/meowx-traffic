@@ -9,7 +9,10 @@ import (
 	"time"
 )
 
-const ratePath = "/api/client-rate/v1/snapshot"
+const (
+	ratePath         = "/api/client-rate/v1/snapshot"
+	nodeRateInterval = 30 * time.Second
+)
 
 type nodeRateSnapshot struct {
 	Version  int    `json:"version"`
@@ -208,7 +211,11 @@ func (u *Uploader) sendNodeRate(m *Monitor) {
 }
 
 func (u *Uploader) runNodeRate(stop <-chan struct{}, m *Monitor) {
-	t := time.NewTicker(5 * time.Second)
+	u.runNodeRateEvery(stop, m, nodeRateInterval)
+}
+
+func (u *Uploader) runNodeRateEvery(stop <-chan struct{}, m *Monitor, interval time.Duration) {
+	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
 		select {

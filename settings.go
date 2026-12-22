@@ -117,9 +117,7 @@ func (st *Store) Update(fn func(*Settings)) (Settings, error) {
 	if err == nil {
 		var b []byte
 		b, _ = json.MarshalIndent(next, "", "  ")
-		if err = os.WriteFile(st.file+".tmp", b, 0600); err == nil {
-			err = os.Rename(st.file+".tmp", st.file)
-		}
+		err = writeFileAtomic(st.file, b, 0600)
 	}
 	if err != nil {
 		st.mu.Unlock()

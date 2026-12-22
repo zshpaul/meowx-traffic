@@ -435,10 +435,7 @@ func (m *Monitor) save() error {
 	if err != nil {
 		return err
 	}
-	if err = os.WriteFile(m.file+".tmp", b, 0600); err != nil {
-		return err
-	}
-	return os.Rename(m.file+".tmp", m.file)
+	return writeFileAtomic(m.file, b, 0600)
 }
 
 // load reads the history and moves older data to the current format.
@@ -449,6 +446,9 @@ func (m *Monitor) load() error {
 	}
 	if err != nil {
 		return err
+	}
+	if isAllZero(b) {
+		return fmt.Errorf("历史文件损坏（内容全为空字节，可能由异常关机导致）：%s", m.file)
 	}
 	var d Disk
 	if err = json.Unmarshal(b, &d); err != nil || d.Rows == nil {
@@ -654,6 +654,23 @@ func routes(mux *http.ServeMux, root, dir string, m *Monitor, st *Store) {
 	}))
 }
 
+type startupErrorRunner interface {
+	WhenReady(func())
+	Run() error
+	Quit()
+}
+
+// runStartupError writes a diagnostic log and shows the error dialog only
+// after App.Run initializes the platform backend, avoiding a pre-Run panic.
+func runStartupError(app startupErrorRunner, logPath, title, detail string, showError func(string, string)) error {
+	_ = os.WriteFile(logPath, []byte(title+": "+detail+"\n"), 0600)
+	app.WhenReady(func() {
+		showError(title, detail)
+		app.Quit()
+	})
+	return app.Run()
+}
+
 func main() {
 	app := mygo.App
 	app.SetName("MeowX Traffic")
@@ -668,7 +685,7 @@ func main() {
 	st := loadStore(dir)
 	m := &Monitor{file: filepath.Join(dir, "history.json"), disk: newDisk(), status: "连接中", live: []Connection{}, trend: [][3]float64{}, store: st, retention: st.Get().RetentionDays}
 	if err := m.load(); err != nil {
-		mygo.Dialog.Error("历史记录读取失败", "为保护历史数据，程序没有覆盖原文件："+err.Error())
+		_ = runStartupError(app, filepath.Join(dir, "startup-error.log"), "历史记录读取失败", "为保护历史数据，程序没有覆盖原文件："+err.Error(), mygo.Dialog.Error)
 		return
 	}
 	m.uploader = newUploader(filepath.Join(dir, "upload-queue.json"), st)

@@ -138,10 +138,7 @@ func (q *quotaSync) save() error {
 	if err != nil {
 		return err
 	}
-	if err = os.WriteFile(q.path+".tmp", b, 0600); err != nil {
-		return err
-	}
-	return os.Rename(q.path+".tmp", q.path)
+	return writeFileAtomic(q.path, b, 0600)
 }
 
 func (q *quotaSync) tick() {

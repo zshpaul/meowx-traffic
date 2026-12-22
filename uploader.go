@@ -156,10 +156,7 @@ func (u *Uploader) saveLocked() error {
 	if e != nil {
 		return e
 	}
-	if e = os.WriteFile(u.file+".tmp", b, 0600); e != nil {
-		return e
-	}
-	return os.Rename(u.file+".tmp", u.file)
+	return writeFileAtomic(u.file, b, 0600)
 }
 
 // Expired acknowledgements are no longer needed for the server's 30-day window.

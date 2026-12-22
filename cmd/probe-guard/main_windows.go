@@ -153,13 +153,37 @@ type guard struct {
 	http          *http.Client
 }
 
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err = f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err = os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
 func (g *guard) report(state string, pid int) {
 	v := status{state, time.Now().UTC(), pid}
 	b, _ := json.Marshal(v)
-	tmp := filepath.Join(g.data, "guard-status.json.tmp")
-	if os.WriteFile(tmp, b, 0600) == nil {
-		_ = os.Rename(tmp, filepath.Join(g.data, "guard-status.json"))
-	}
+	_ = writeFileAtomic(filepath.Join(g.data, "guard-status.json"), b, 0600)
 	log := filepath.Join(g.data, "guard.log")
 	if i, e := os.Stat(log); e == nil && i.Size() > 65536 {
 		_ = os.WriteFile(log, nil, 0600)

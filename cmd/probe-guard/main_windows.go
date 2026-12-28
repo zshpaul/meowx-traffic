@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"meowxtraffic/internal/appdata"
 )
 
 var kernel = syscall.NewLazyDLL("kernel32.dll")
@@ -149,6 +151,7 @@ type status struct {
 }
 type guard struct {
 	data, program string
+	temp          string
 	job           syscall.Handle
 	http          *http.Client
 }
@@ -227,6 +230,9 @@ func (g *guard) runChild() (bool, error) {
 	entry := filepath.Join(g.program, "server.mjs")
 	cmd := exec.Command(node, entry, "--data-dir", g.data)
 	cmd.Dir = g.program
+	if g.temp != "" {
+		cmd.Env = append(os.Environ(), "TMP="+g.temp, "TEMP="+g.temp, "TMPDIR="+g.temp)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
@@ -312,11 +318,17 @@ func main() {
 		os.Exit(1)
 	}
 	defer closeHandle.Call(uintptr(j))
-	local := os.Getenv("LOCALAPPDATA")
-	if local == "" {
+	paths, err := appdata.Resolve()
+	if err != nil {
 		os.Exit(1)
 	}
-	g := guard{data: filepath.Join(local, "MeowX Traffic", "probe"), program: filepath.Join(local, "Programs", "MeowX Traffic", "probe"), job: j, http: &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	g := guard{data: filepath.Join(paths.DataDir, "probe"), program: filepath.Join(paths.InstallDir, "probe"), job: j, http: &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	if paths.Portable {
+		g.temp = filepath.Join(g.data, "tmp")
+		if os.MkdirAll(g.temp, 0700) != nil {
+			os.Exit(1)
+		}
+	}
 	if os.MkdirAll(g.data, 0700) != nil {
 		os.Exit(1)
 	}

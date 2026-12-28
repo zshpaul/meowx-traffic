@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"meowxtraffic/internal/appdata"
 )
 
 //go:embed web/* assets/icon.png
@@ -64,13 +66,13 @@ type Row struct {
 	Conns int64
 }
 type Disk struct {
-	Version  int
-	Since    time.Time
-	Rows     map[string]*Row
-	CoreUp   int64
-	CoreDown int64
-	Gaps     int
-	Latency  []LatencyPoint `json:"latency,omitempty"`
+	Version      int
+	Since        time.Time
+	Rows         map[string]*Row
+	CoreUp       int64
+	CoreDown     int64
+	Gaps         int
+	Latency      []LatencyPoint            `json:"latency,omitempty"`
 	BoundLatency map[string][]LatencyPoint `json:"boundLatency,omitempty"`
 }
 type Monitor struct {
@@ -663,7 +665,9 @@ type startupErrorRunner interface {
 // runStartupError writes a diagnostic log and shows the error dialog only
 // after App.Run initializes the platform backend, avoiding a pre-Run panic.
 func runStartupError(app startupErrorRunner, logPath, title, detail string, showError func(string, string)) error {
-	_ = os.WriteFile(logPath, []byte(title+": "+detail+"\n"), 0600)
+	if logPath != "" {
+		_ = os.WriteFile(logPath, []byte(title+": "+detail+"\n"), 0600)
+	}
 	app.WhenReady(func() {
 		showError(title, detail)
 		app.Quit()
@@ -673,14 +677,26 @@ func runStartupError(app startupErrorRunner, logPath, title, detail string, show
 
 func main() {
 	app := mygo.App
-	app.SetName("MeowX Traffic")
+	app.SetName(appdata.Name)
 	app.SetVersion(version)
-	if !app.RequestSingleInstanceLock() {
+	paths, err := appdata.Resolve()
+	if err != nil {
+		_ = runStartupError(app, "", "无法定位数据目录", err.Error(), mygo.Dialog.Error)
 		return
 	}
-	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "MeowX Traffic")
+	dir := paths.DataDir
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		panic(err)
+		_ = runStartupError(app, "", "无法创建数据目录", err.Error(), mygo.Dialog.Error)
+		return
+	}
+	if paths.Portable {
+		if err := configurePortableDesktop(dir); err != nil {
+			_ = runStartupError(app, filepath.Join(dir, "startup-error.log"), "无法初始化便携目录", err.Error(), mygo.Dialog.Error)
+			return
+		}
+	}
+	if !app.RequestSingleInstanceLock() {
+		return
 	}
 	st := loadStore(dir)
 	m := &Monitor{file: filepath.Join(dir, "history.json"), disk: newDisk(), status: "连接中", live: []Connection{}, trend: [][3]float64{}, store: st, retention: st.Get().RetentionDays}
@@ -770,22 +786,8 @@ func main() {
 	}()
 	appURL := "http://" + ln.Addr().String() + root
 	if slices.Contains(os.Args, "--local-access-file") {
-		encrypted, e := encryptToken(appURL)
-		if e != nil {
-			panic("无法保护本机访问入口")
-		}
 		name := filepath.Join(dir, "local-access.dpapi")
-		f, e := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if e != nil {
-			panic("无法创建本机访问入口")
-		}
-		if _, e = f.WriteString(encrypted); e != nil {
-			f.Close()
-			os.Remove(name)
-			panic("无法保存本机访问入口")
-		}
-		if e = f.Close(); e != nil {
-			os.Remove(name)
+		if e := writeLocalAccess(name, appURL); e != nil {
 			panic("无法保存本机访问入口")
 		}
 		defer os.Remove(name)

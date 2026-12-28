@@ -42,6 +42,15 @@ func encryptToken(s string) (string, error) {
 	}
 	return base64.StdEncoding.EncodeToString(b), nil
 }
+
+// An access file from a previous run points to an expired listener.
+func writeLocalAccess(path, appURL string) error {
+	encrypted, err := encryptToken(appURL)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, []byte(encrypted), 0600)
+}
 func decryptToken(s string) (string, error) {
 	b, e := base64.StdEncoding.DecodeString(s)
 	if e != nil {

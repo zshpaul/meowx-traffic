@@ -2,10 +2,33 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/egoist/mygo"
 )
+
+func configurePortableDesktop(dir string) error {
+	temp := filepath.Join(dir, "tmp")
+	if err := os.MkdirAll(temp, 0700); err != nil {
+		return err
+	}
+	for _, variable := range []struct{ name, path string }{
+		// MyGo creates its default WebView2 directory before applying the
+		// WebView2 profile override. Keep that default inside data as well.
+		{"LOCALAPPDATA", dir},
+		{"WEBVIEW2_USER_DATA_FOLDER", filepath.Join(dir, "WebView2")},
+		{"XDG_RUNTIME_DIR", temp},
+		{"TMP", temp},
+		{"TEMP", temp},
+	} {
+		if err := os.Setenv(variable.name, variable.path); err != nil {
+			return err
+		}
+	}
+	mygo.App.SetPath(mygo.PathUserData, dir)
+	return nil
+}
 
 func desktop(url string, st *Store) {
 	app := mygo.App

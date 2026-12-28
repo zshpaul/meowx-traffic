@@ -1,12 +1,15 @@
+param([string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\MeowX Traffic'))
+
 $ErrorActionPreference = 'Stop'
 $name = 'MeowX Traffic Probe Guard'
-$exe = Join-Path $env:LOCALAPPDATA 'Programs\MeowX Traffic\probe-guard.exe'
+$InstallDirectory = (Resolve-Path -LiteralPath $InstallDirectory).ProviderPath
+$exe = Join-Path $InstallDirectory 'probe-guard.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Probe guardian is not installed.' }
 if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
     throw 'A task with this name already exists; refusing to replace it.'
 }
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-$action = New-ScheduledTaskAction -Execute $exe
+$action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $InstallDirectory
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $periodic = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
 $periodic.Repetition = New-CimInstance -Namespace Root/Microsoft/Windows/TaskScheduler `
